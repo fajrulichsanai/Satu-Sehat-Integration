@@ -15,6 +15,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { ClinicId } from '../auth/decorators/clinic-id.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { UserRole } from '../../enums';
+import { RequireFeature } from '../features/require-feature.decorator';
 import { MetaAdsConnectionService } from './meta-ads-connection.service';
 import { MetaAdsSyncService } from './meta-ads-sync.service';
 import { MetaAdsReportService } from './meta-ads-report.service';
@@ -30,6 +31,7 @@ import {
 @ApiBearerAuth('JWT-auth')
 @UseGuards(ClinicContextGuard, RolesGuard)
 @Roles(UserRole.OWNER)
+@RequireFeature('meta-ads')
 @Controller('integrations/meta')
 export class MetaAdsIntegrationController {
   constructor(
@@ -113,6 +115,7 @@ export class MetaAdsIntegrationController {
 @ApiBearerAuth('JWT-auth')
 @UseGuards(ClinicContextGuard, RolesGuard)
 @Roles(UserRole.OWNER)
+@RequireFeature('meta-ads')
 @Controller('reports/marketing')
 export class MarketingReportController {
   constructor(private readonly report: MetaAdsReportService) {}
