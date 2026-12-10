@@ -46,6 +46,7 @@ const MIGRATIONS = [
   '1790240000000-ContentPhotoUploadFrame',
   '1790250000000-PatientPhotoWithoutEncounter',
   '1790260000000-RecallKind',
+  '1790270000000-MetaAdsIntegration',
 ];
 
 async function main() {
