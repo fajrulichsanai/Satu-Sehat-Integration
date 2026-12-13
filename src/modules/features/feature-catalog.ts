@@ -36,6 +36,7 @@ export const STANDARD_FEATURES = [
   { key: 'absensi', label: 'Absensi Pegawai', toggleable: true },
   { key: 'payroll', label: 'Penggajian', toggleable: true },
   { key: 'ulang-tahun', label: 'Promo Ulang Tahun', toggleable: true },
+  { key: 'meta-ads', label: 'Meta Ads Optimized', toggleable: true },
   { key: 'info-klinik', label: 'Info Klinik', toggleable: false },
   { key: 'user-management', label: 'Manajemen User', toggleable: false },
   { key: 'langganan', label: 'Langganan', toggleable: false },
@@ -97,6 +98,7 @@ const FULL_ACCESS: string[] = [
   'absensi',
   'payroll',
   'ulang-tahun',
+  'meta-ads',
 ];
 
 const CLINICIAN = [

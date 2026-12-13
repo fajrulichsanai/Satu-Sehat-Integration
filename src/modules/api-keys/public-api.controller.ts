@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   Param,
@@ -16,13 +17,19 @@ import { Public } from '../auth/decorators/public.decorator';
 import { ApiKeyGuard } from './api-key.guard';
 import { PublicApiService } from './public-api.service';
 import { ContentsService } from '../contents/contents.service';
+import { MetaAdsReportService } from '../meta-ads/meta-ads-report.service';
+import { MarketingReportQueryDto } from '../meta-ads/dto/meta-ads.dto';
+import { ApiKeyType } from './entities/api-key.entity';
 import {
   ApiCreateReservationDto,
   ApiLookupReservationDto,
   ApiSlotsQueryDto,
 } from './dto/api-key.dto';
 
-type ApiRequest = Request & { apiClinicId: number; apiKey: { id: number } };
+type ApiRequest = Request & {
+  apiClinicId: number;
+  apiKey: { id: number; type?: ApiKeyType };
+};
 
 // req.host honours X-Forwarded-Host from a trusted proxy (TRUST_PROXY), e.g.
 // the frontend's /v1 passthrough — so file URLs point at the public host.
@@ -44,7 +51,32 @@ export class PublicApiController {
   constructor(
     private readonly publicApiService: PublicApiService,
     private readonly contentsService: ContentsService,
+    private readonly marketingReport: MetaAdsReportService,
   ) {}
+
+  @Get('marketing/summary')
+  @ApiOperation({
+    summary:
+      'Ringkasan iklan Meta vs pasien & omzet (agregat, tanpa data pribadi). Hanya API key tipe secret.',
+  })
+  async marketingSummary(
+    @Req() req: ApiRequest,
+    @Query() query: MarketingReportQueryDto,
+  ) {
+    if (req.apiKey?.type !== ApiKeyType.SECRET) {
+      throw new ForbiddenException(
+        'Endpoint ini hanya untuk API key tipe secret (server-to-server).',
+      );
+    }
+    return {
+      success: true,
+      data: await this.marketingReport.getReport(
+        req.apiClinicId,
+        query.dateFrom,
+        query.dateTo,
+      ),
+    };
+  }
 
   @Get('clinic')
   @ApiOperation({ summary: 'Clinic profile and operational hours' })

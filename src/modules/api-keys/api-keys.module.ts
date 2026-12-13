@@ -17,6 +17,7 @@ import { PublicModule } from '../public/public.module';
 import { AuditLogModule } from '../audit-log/audit-log.module';
 import { ContentsModule } from '../contents/contents.module';
 import { StorageModule } from '../../common/storage/storage.module';
+import { MetaAdsModule } from '../meta-ads/meta-ads.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { StorageModule } from '../../common/storage/storage.module';
     AuditLogModule,
     StorageModule,
     ContentsModule,
+    MetaAdsModule,
   ],
   controllers: [ApiKeysController, PublicApiController],
   providers: [ApiKeysService, PublicApiService, ApiKeyGuard],
