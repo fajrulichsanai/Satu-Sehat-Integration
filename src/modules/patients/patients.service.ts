@@ -39,6 +39,7 @@ import { TreatmentPlansService } from '../treatment-plans/treatment-plans.servic
 import { FamilyHistoryService } from './family-history.service';
 import { MedicationHistoryService } from './medication-history.service';
 import { hashNik, maskNik } from '../../common/utils/nik-crypto.util';
+import { SumberInformasi } from '../../enums/sumber-informasi.enum';
 import type {
   PatientHistoryQueryDto,
   SearchSatusehatPatientDto,
@@ -52,6 +53,12 @@ import {
 // dengan aturan di frontend (list-pasien) agar filter & statistik konsisten.
 const BABY_CONDITION =
   "((p.nik IS NULL OR p.nik = '') AND p.nikIbu IS NOT NULL AND p.nikIbu <> '')";
+
+interface MetaAdAttribution {
+  metaAdId: string | null;
+  metaCampaignId: string | null;
+}
+const NO_META_AD: MetaAdAttribution = { metaAdId: null, metaCampaignId: null };
 
 @Injectable()
 export class PatientsService {
@@ -802,6 +809,11 @@ export class PatientsService {
           null,
         )
       : null;
+    const metaAd = await this.resolveMetaAd(
+      clinicId,
+      dto.sumberInformasi,
+      dto.metaAdId,
+    );
     const saved = await this.createWithNoRmRetry(
       clinicId,
       { ...dto, riwayatKeluarga: undefined, riwayatObat: undefined },
@@ -809,6 +821,7 @@ export class PatientsService {
       1,
       riwayatKeluarga,
       riwayatObat,
+      metaAd,
     );
 
     this.logger.log(
@@ -824,6 +837,7 @@ export class PatientsService {
     attempt = 1,
     riwayatKeluarga: Patient['riwayatKeluarga'] = null,
     riwayatObat: Patient['riwayatObat'] = null,
+    metaAd: MetaAdAttribution = NO_META_AD,
   ): Promise<Patient> {
     try {
       return await this.dataSource.transaction(async (manager) => {
@@ -859,6 +873,8 @@ export class PatientsService {
           sumberInformasi: dto.sumberInformasi,
           detailSumber: dto.detailSumber,
           referrerPatientId: dto.referrerPatientId,
+          metaAdId: metaAd.metaAdId,
+          metaCampaignId: metaAd.metaCampaignId,
           golonganDarah: dto.golonganDarah,
           rhesus: dto.rhesus,
           punyaAlergi: dto.punyaAlergi ?? false,
@@ -909,10 +925,40 @@ export class PatientsService {
           attempt + 1,
           riwayatKeluarga,
           riwayatObat,
+          metaAd,
         );
       }
       throw err;
     }
+  }
+
+  /**
+   * Iklan Meta yang dilihat pasien → iklan + kampanyenya. Kosong bila sumber
+   * bukan iklan Meta atau admin memilih "tidak ingat". Iklan harus milik
+   * klinik ini (katalog/insight hasil sinkron Meta Ads).
+   */
+  private async resolveMetaAd(
+    clinicId: number,
+    sumber: SumberInformasi | null | undefined,
+    metaAdId: string | null | undefined,
+  ): Promise<MetaAdAttribution> {
+    if (sumber !== SumberInformasi.IKLAN_META || !metaAdId) return NO_META_AD;
+    const [row] = await this.dataSource.query(
+      `SELECT ad_id, campaign_id FROM meta_ads_ads WHERE clinic_id = ? AND ad_id = ?
+       UNION ALL
+       SELECT ad_id, campaign_id FROM meta_ads_daily WHERE clinic_id = ? AND ad_id = ?
+       LIMIT 1`,
+      [clinicId, metaAdId, clinicId, metaAdId],
+    );
+    if (!row) {
+      throw new BadRequestException(
+        'Iklan Meta yang dipilih tidak ditemukan di klinik ini. Muat ulang halaman lalu pilih lagi.',
+      );
+    }
+    return {
+      metaAdId: String(row.ad_id),
+      metaCampaignId: row.campaign_id ? String(row.campaign_id) : null,
+    };
   }
 
   async update(
@@ -996,6 +1042,24 @@ export class PatientsService {
         : patient.consentTanggal,
       consentVersion: dto.consentVersion ?? patient.consentVersion,
     });
+
+    // Iklan Meta hanya berlaku untuk sumber "iklan_meta"; metaAdId undefined
+    // atau sama dengan yang tersimpan = tidak diubah, null/'' = dihapus.
+    if (patient.sumberInformasi !== SumberInformasi.IKLAN_META) {
+      Object.assign(patient, NO_META_AD);
+    } else if (
+      dto.metaAdId !== undefined &&
+      (dto.metaAdId || null) !== (patient.metaAdId ?? null)
+    ) {
+      Object.assign(
+        patient,
+        await this.resolveMetaAd(
+          clinicId,
+          patient.sumberInformasi,
+          dto.metaAdId,
+        ),
+      );
+    }
 
     const updated = await this.patientRepository.save(patient);
     this.logger.log(

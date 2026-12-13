@@ -16,10 +16,12 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PatientsService } from './patients.service';
+import { MetaAdsCatalogService } from '../meta-ads/meta-ads-catalog.service';
 import { RequireFeature } from '../features/require-feature.decorator';
 import {
   BirthdayQueryDto,
   CreatePatientDto,
+  MetaAdOptionsQueryDto,
   PatientHistoryQueryDto,
   PatientQueryDto,
   PatientStatsQueryDto,
@@ -43,7 +45,10 @@ import { NotificationType } from '../notifications/entities/notification.entity'
 @UseInterceptors(AuditInterceptor, NotificationInterceptor)
 @Controller('patients')
 export class PatientsController {
-  constructor(private readonly patientsService: PatientsService) {}
+  constructor(
+    private readonly patientsService: PatientsService,
+    private readonly metaAdsCatalog: MetaAdsCatalogService,
+  ) {}
 
   @Audit('Patient', AuditActionType.VIEW)
   @Get()
@@ -138,6 +143,19 @@ export class PatientsController {
   @ApiOperation({ summary: 'Get referral summary (by source and by referrer)' })
   async getReferralSummary(@ClinicId() clinicId: number) {
     const data = await this.patientsService.getReferralSummary(clinicId);
+    return { success: true, data };
+  }
+
+  @Get('meta-ad-options')
+  @ApiOperation({
+    summary:
+      'Pilihan iklan Meta (nama, kampanye, gambar) untuk "lihat iklan yang mana" di form pasien',
+  })
+  async metaAdOptions(
+    @ClinicId() clinicId: number,
+    @Query() query: MetaAdOptionsQueryDto,
+  ) {
+    const data = await this.metaAdsCatalog.options(clinicId, query.include);
     return { success: true, data };
   }
 

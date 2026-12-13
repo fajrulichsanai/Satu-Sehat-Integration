@@ -270,3 +270,98 @@ export function ageBucket(age: number | null): string {
   if (age < 55) return '45-54';
   return '55+';
 }
+
+/** Tanggal (YYYY-MM-DD) di zona Asia/Jakarta, digeser `offsetDays`. */
+export function jakartaDate(offsetDays = 0, now = new Date()): string {
+  const d = new Date(now.getTime() + offsetDays * 86_400_000);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(
+    d,
+  );
+}
+
+// ── Katalog iklan (pilihan "lihat iklan yang mana" di form pasien) ─────────
+
+/** Status iklan yang ditarik dari `act_x/ads` (selain arsip/terhapus). */
+export const AD_LIVE_STATUSES = [
+  'ACTIVE',
+  'PAUSED',
+  'CAMPAIGN_PAUSED',
+  'ADSET_PAUSED',
+  'IN_PROCESS',
+  'WITH_ISSUES',
+  'PENDING_REVIEW',
+  'PREAPPROVED',
+  'PENDING_BILLING_INFO',
+  'DISAPPROVED',
+];
+
+/** Iklan yang tampil dalam N hari terakhir tetap bisa dipilih. */
+export const AD_OPTION_WINDOW_DAYS = 120;
+
+/** Field Graph untuk satu iklan beserta kampanye & gambarnya. */
+export const AD_CATALOG_FIELDS =
+  'id,name,effective_status,campaign{id,name},adset{name},creative{thumbnail_url,image_url}';
+
+export interface AdCatalogRow {
+  adId: string;
+  adName: string | null;
+  campaignId: string | null;
+  campaignName: string | null;
+  adsetName: string | null;
+  effectiveStatus: string | null;
+  thumbnailUrl: string | null;
+}
+
+/** Iklan dari Graph (`act_x/ads` / `?ids=`) dengan AD_CATALOG_FIELDS. */
+export interface GraphAd {
+  id?: string | number;
+  name?: string;
+  effective_status?: string;
+  campaign?: { id?: string; name?: string };
+  adset?: { name?: string };
+  creative?: { thumbnail_url?: string; image_url?: string };
+}
+
+/** Objek iklan dari Graph → baris katalog (gambar penuh bila ada). */
+export function adCatalogRow(
+  ad: GraphAd | null | undefined,
+): AdCatalogRow | null {
+  const adId = ad?.id != null ? String(ad.id) : '';
+  if (!ad || !/^\d{5,25}$/.test(adId)) return null;
+  const str = (v: unknown, max: number) =>
+    typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null;
+  const url = (v: unknown) =>
+    typeof v === 'string' && /^https:\/\//.test(v) ? v : null;
+  return {
+    adId,
+    adName: str(ad.name, 255),
+    campaignId: str(ad.campaign?.id, 40),
+    campaignName: str(ad.campaign?.name, 255),
+    adsetName: str(ad.adset?.name, 255),
+    effectiveStatus: str(ad.effective_status, 40),
+    thumbnailUrl:
+      url(ad.creative?.image_url) ?? url(ad.creative?.thumbnail_url) ?? null,
+  };
+}
+
+export interface AdOptionInput {
+  adId: string;
+  effectiveStatus: string | null;
+  lastDate: string | null;
+  chats: number;
+}
+
+/**
+ * Urutan pilihan iklan: yang sedang aktif dulu, lalu yang terakhir tampil
+ * paling baru, lalu yang paling banyak menghasilkan chat.
+ */
+export function sortAdOptions<T extends AdOptionInput>(rows: T[]): T[] {
+  const active = (r: T) => (r.effectiveStatus === 'ACTIVE' ? 1 : 0);
+  return [...rows].sort(
+    (a, b) =>
+      active(b) - active(a) ||
+      (b.lastDate ?? '').localeCompare(a.lastDate ?? '') ||
+      b.chats - a.chats ||
+      a.adId.localeCompare(b.adId),
+  );
+}

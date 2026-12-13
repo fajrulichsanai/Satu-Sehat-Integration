@@ -192,7 +192,11 @@ describe('PatientsService', () => {
     it('matches an exact 16-digit NIK through its hash (positive)', async () => {
       const qb = buildQb();
       patientRepo.createQueryBuilder.mockReturnValue(qb);
-      await service.findAll(clinicId, { page: 1, limit: 10, search: '3171010101010001' } as any);
+      await service.findAll(clinicId, {
+        page: 1,
+        limit: 10,
+        search: '3171010101010001',
+      } as any);
       expect(qb.andWhere).toHaveBeenCalledWith(
         expect.stringContaining('p.nikHash = :nikHash'),
         { search: '%3171010101010001%', nikHash: hashNik('3171010101010001') },
@@ -202,7 +206,11 @@ describe('PatientsService', () => {
     it('treats % and _ as plain text and never uses an ESCAPE clause (edge)', async () => {
       const qb = buildQb();
       patientRepo.createQueryBuilder.mockReturnValue(qb);
-      await service.findAll(clinicId, { page: 1, limit: 10, search: '50%_x' } as any);
+      await service.findAll(clinicId, {
+        page: 1,
+        limit: 10,
+        search: '50%_x',
+      } as any);
       const [sql, params] = qb.andWhere.mock.calls.pop();
       expect(sql).not.toContain('ESCAPE');
       expect(params.search).toBe('%50\\%\\_x%');
@@ -215,7 +223,11 @@ describe('PatientsService', () => {
         const qb = buildQb();
         patientRepo.createQueryBuilder.mockReturnValue(qb);
         await expect(
-          service.findAll(clinicId, { page: 1, limit: 10, search: '3171010101010001' } as any),
+          service.findAll(clinicId, {
+            page: 1,
+            limit: 10,
+            search: '3171010101010001',
+          } as any),
         ).resolves.toBeDefined();
         expect(qb.andWhere).toHaveBeenCalledWith(
           expect.not.stringContaining('nikHash'),
@@ -457,6 +469,122 @@ describe('PatientsService', () => {
       ).rejects.toThrow(ConflictException);
       // Never silently picks a different number instead of the one the caller asked for.
       expect(manager.save).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Meta ad attribution', () => {
+    const adId = '120255155564820721';
+    const noNik = { name: 'Sari', nikIbu: '1234567890123456' } as any;
+
+    it('stores the chosen ad and its campaign for an iklan_meta patient (positive)', async () => {
+      manager.query.mockResolvedValue([]);
+      dataSource.query.mockResolvedValueOnce([
+        { ad_id: adId, campaign_id: '120255078628050721' },
+      ]);
+
+      const result = await service.create(clinicId, {
+        ...noNik,
+        sumberInformasi: 'iklan_meta',
+        metaAdId: adId,
+      });
+
+      expect(result.metaAdId).toBe(adId);
+      expect(result.metaCampaignId).toBe('120255078628050721');
+      expect(dataSource.query.mock.calls[0][1]).toEqual([
+        clinicId,
+        adId,
+        clinicId,
+        adId,
+      ]);
+    });
+
+    it('rejects an ad that does not belong to the clinic (negative)', async () => {
+      dataSource.query.mockResolvedValueOnce([]);
+      await expect(
+        service.create(clinicId, {
+          ...noNik,
+          sumberInformasi: 'iklan_meta',
+          metaAdId: '999999999',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('ignores the ad when the source is not iklan_meta (edge)', async () => {
+      manager.query.mockResolvedValue([]);
+      const result = await service.create(clinicId, {
+        ...noNik,
+        sumberInformasi: 'instagram',
+        metaAdId: adId,
+      });
+      expect(result.metaAdId).toBeNull();
+      expect(result.metaCampaignId).toBeNull();
+      expect(dataSource.query).not.toHaveBeenCalled();
+    });
+
+    it('keeps the ad when an update omits or resends the same metaAdId (edge)', async () => {
+      const stored = {
+        id: 1,
+        clinicId,
+        sumberInformasi: 'iklan_meta',
+        metaAdId: adId,
+        metaCampaignId: 'C1',
+      };
+      patientRepo.findOne.mockResolvedValue({ ...stored });
+      const result = await service.update(1, clinicId, { name: 'B' });
+      expect(result.metaAdId).toBe(adId);
+      expect(result.metaCampaignId).toBe('C1');
+
+      // Iklan lama yang sudah tidak ada di katalog tidak memblokir edit lain.
+      patientRepo.findOne.mockResolvedValue({ ...stored });
+      const resent = await service.update(1, clinicId, {
+        name: 'C',
+        metaAdId: adId,
+      });
+      expect(resent.metaAdId).toBe(adId);
+      expect(dataSource.query).not.toHaveBeenCalled();
+    });
+
+    it('validates and stores a newly chosen ad on update (positive)', async () => {
+      patientRepo.findOne.mockResolvedValue({
+        id: 1,
+        clinicId,
+        sumberInformasi: 'iklan_meta',
+        metaAdId: null,
+        metaCampaignId: null,
+      });
+      dataSource.query.mockResolvedValueOnce([
+        { ad_id: adId, campaign_id: 'C9' },
+      ]);
+      const result = await service.update(1, clinicId, { metaAdId: adId });
+      expect(result.metaAdId).toBe(adId);
+      expect(result.metaCampaignId).toBe('C9');
+    });
+
+    it('clears the ad when metaAdId is null or the source changes (positive)', async () => {
+      patientRepo.findOne.mockResolvedValue({
+        id: 1,
+        clinicId,
+        sumberInformasi: 'iklan_meta',
+        metaAdId: adId,
+        metaCampaignId: 'C1',
+      });
+      const cleared = await service.update(1, clinicId, { metaAdId: null });
+      expect(cleared.metaAdId).toBeNull();
+      expect(cleared.metaCampaignId).toBeNull();
+
+      patientRepo.findOne.mockResolvedValue({
+        id: 1,
+        clinicId,
+        sumberInformasi: 'iklan_meta',
+        metaAdId: adId,
+        metaCampaignId: 'C1',
+      });
+      const moved = await service.update(1, clinicId, {
+        sumberInformasi: 'teman_keluarga',
+      } as any);
+      expect(moved.metaAdId).toBeNull();
+      expect(moved.metaCampaignId).toBeNull();
     });
   });
 

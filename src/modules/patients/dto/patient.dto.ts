@@ -233,6 +233,17 @@ export class CreatePatientDto {
   @IsInt()
   referrerPatientId?: number;
 
+  @ApiPropertyOptional({
+    example: '120255155564820721',
+    nullable: true,
+    description:
+      'ID iklan Meta yang dilihat pasien (dari GET patients/meta-ad-options). Hanya dipakai bila sumberInformasi = iklan_meta; null = hapus pilihan.',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{5,25}$/, { message: 'ID iklan Meta tidak valid' })
+  metaAdId?: string | null;
+
   // Riwayat Medis Singkat
   @ApiPropertyOptional({ enum: BloodType })
   @IsOptional()
@@ -393,6 +404,16 @@ export class BirthdayQueryDto {
   @Min(1)
   @Max(12)
   month?: number;
+}
+
+export class MetaAdOptionsQueryDto {
+  @ApiPropertyOptional({
+    description:
+      'ID iklan yang sudah tersimpan di data pasien — tetap ditampilkan walau sudah lama tidak tampil',
+  })
+  @IsOptional()
+  @Matches(/^\d{5,25}$/, { message: 'ID iklan Meta tidak valid' })
+  include?: string;
 }
 
 export class PatientStatsQueryDto {

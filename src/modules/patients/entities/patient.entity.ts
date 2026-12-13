@@ -141,6 +141,18 @@ export class Patient extends BaseEntity {
   @Column({ name: 'referrer_patient_id', nullable: true })
   referrerPatientId: number;
 
+  /** Iklan Meta yang dilihat pasien (hanya bila sumber = iklan_meta). */
+  @Column({ name: 'meta_ad_id', type: 'varchar', length: 40, nullable: true })
+  metaAdId: string | null;
+
+  @Column({
+    name: 'meta_campaign_id',
+    type: 'varchar',
+    length: 40,
+    nullable: true,
+  })
+  metaCampaignId: string | null;
+
   // Riwayat Medis Singkat
   @Column({
     name: 'golongan_darah',
@@ -230,7 +242,11 @@ export class Patient extends BaseEntity {
   @Column({ name: 'photo_consent_marketing', type: 'boolean', nullable: true })
   photoConsentMarketing: boolean | null;
 
-  @Column({ name: 'photo_consent_updated_at', type: 'datetime', nullable: true })
+  @Column({
+    name: 'photo_consent_updated_at',
+    type: 'datetime',
+    nullable: true,
+  })
   photoConsentUpdatedAt: Date | null;
 
   @Column({ name: 'photo_consent_updated_by', type: 'int', nullable: true })

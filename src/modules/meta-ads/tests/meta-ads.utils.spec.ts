@@ -1,6 +1,8 @@
 import {
   CHAT_ACTION,
   actionValue,
+  adCatalogRow,
+  sortAdOptions,
   ageBucket,
   buildRecommendations,
   leadValue,
@@ -117,6 +119,63 @@ describe('meta-ads utils', () => {
         adPatients: 6,
       });
       expect(r.map((x) => x.title)).toContain('Konversi chat ke pasien bagus');
+    });
+  });
+  describe('ad catalog', () => {
+    it('maps a Graph ad, preferring the full image over the thumbnail', () => {
+      expect(
+        adCatalogRow({
+          id: '120255155564820721',
+          name: ' Behel – setelan Agustus ',
+          effective_status: 'ACTIVE',
+          campaign: { id: '120255078628050721', name: 'Campaign optimal' },
+          adset: { name: 'Payakumbuh 17 km' },
+          creative: {
+            thumbnail_url: 'https://scontent.example/t.jpg',
+            image_url: 'https://scontent.example/full.jpg',
+          },
+        }),
+      ).toEqual({
+        adId: '120255155564820721',
+        adName: 'Behel – setelan Agustus',
+        campaignId: '120255078628050721',
+        campaignName: 'Campaign optimal',
+        adsetName: 'Payakumbuh 17 km',
+        effectiveStatus: 'ACTIVE',
+        thumbnailUrl: 'https://scontent.example/full.jpg',
+      });
+    });
+
+    it('falls back to the thumbnail and drops unsafe or missing values', () => {
+      const r = adCatalogRow({
+        id: '1234567',
+        creative: {
+          image_url: 'javascript:alert(1)',
+          thumbnail_url: 'https://x/t.jpg',
+        },
+      });
+      expect(r?.thumbnailUrl).toBe('https://x/t.jpg');
+      expect(r?.adName).toBeNull();
+      expect(r?.campaignId).toBeNull();
+      expect(adCatalogRow({ id: 'act_1' })).toBeNull();
+      expect(adCatalogRow(null)).toBeNull();
+    });
+
+    it('sorts options: active first, then most recent, then most chats', () => {
+      const o = (adId: string, s: string | null, d: string | null, c = 0) => ({
+        adId,
+        effectiveStatus: s,
+        lastDate: d,
+        chats: c,
+      });
+      const sorted = sortAdOptions([
+        o('1', 'PAUSED', '2026-12-12', 9),
+        o('2', 'ACTIVE', '2026-12-01'),
+        o('3', 'PAUSED', '2026-12-12', 20),
+        o('4', null, null),
+        o('5', 'ACTIVE', '2026-12-13'),
+      ]);
+      expect(sorted.map((x) => x.adId)).toEqual(['5', '2', '3', '1', '4']);
     });
   });
 });

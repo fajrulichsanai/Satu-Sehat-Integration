@@ -112,6 +112,25 @@ export class MetaAdsReportService {
       [...adParams, clinicId, clinicId],
     );
 
+    // Pasien iklan per iklan yang dipilih admin (NULL = "tidak ingat").
+    const perAdRows = await q(
+      `SELECT p.meta_ad_id ad_id, COUNT(*) patients,
+              SUM(CASE WHEN COALESCE(v.visits,0) >= 1 THEN 1 ELSE 0 END) visited,
+              COALESCE(SUM(b.revenue),0) revenue
+         FROM patients p
+         LEFT JOIN (SELECT patient_id, COUNT(*) visits FROM encounters
+                     WHERE clinic_id = ? AND status <> 'cancelled' GROUP BY patient_id) v
+                ON v.patient_id = p.id
+         LEFT JOIN (SELECT patient_id, SUM(grand_total) revenue
+                      FROM billings WHERE clinic_id = ? AND status NOT IN ('cancelled','refunded')
+                     GROUP BY patient_id) b
+                ON b.patient_id = p.id
+        WHERE p.clinic_id = ? AND p.created_at >= ? AND p.created_at < ?
+          AND p.sumber_informasi IN (${ph})
+        GROUP BY p.meta_ad_id`,
+      [clinicId, clinicId, ...adParams],
+    );
+
     const patientsDaily = await q(
       `SELECT DATE_FORMAT(created_at,'%Y-%m-%d') d, COUNT(*) total,
               SUM(CASE WHEN sumber_informasi IN (${ph}) THEN 1 ELSE 0 END) from_ads
@@ -214,21 +233,74 @@ export class MetaAdsReportService {
     );
     visitsDaily.forEach((r) => (row(r.d).visits = n(r.visits)));
 
-    const byAd = byAdRows.map((r) => ({
-      campaignId: r.campaign_id,
-      campaignName: r.campaign_name,
-      adId: r.ad_id,
-      adName: r.ad_name,
-      spend: n(r.spend),
-      impressions: n(r.impressions),
-      clicks: n(r.clicks),
-      chats: n(r.chats),
-      leads: n(r.leads),
-      ctr: div(n(r.clicks) * 100, n(r.impressions)),
-      costPerChat: div(n(r.spend), n(r.chats)),
-      firstDate: r.first_date,
-      lastDate: r.last_date,
-    }));
+    const perAd = new Map<string, any>();
+    let unattributedPatients = 0;
+    for (const r of perAdRows) {
+      if (r.ad_id == null || r.ad_id === '') {
+        unattributedPatients += n(r.patients);
+      } else {
+        perAd.set(String(r.ad_id), r);
+      }
+    }
+    // Pasien dari iklan yang tidak tampil di periode ini (mis. lihat iklan
+    // bulan lalu, baru datang sekarang) tetap muncul, dengan biaya 0.
+    const shownIds = new Set(byAdRows.map((r) => String(r.ad_id)));
+    const extraIds = [...perAd.keys()].filter((id) => !shownIds.has(id));
+    if (extraIds.length) {
+      const iph = extraIds.map(() => '?').join(',');
+      const names = await q(
+        `SELECT ad_id, MAX(ad_name) ad_name, MAX(campaign_id) campaign_id,
+                MAX(campaign_name) campaign_name
+           FROM (SELECT ad_id, ad_name, campaign_id, campaign_name
+                   FROM meta_ads_ads WHERE clinic_id = ? AND ad_id IN (${iph})
+                 UNION ALL
+                 SELECT ad_id, ad_name, campaign_id, campaign_name
+                   FROM meta_ads_daily WHERE clinic_id = ? AND ad_id IN (${iph})) x
+          GROUP BY ad_id`,
+        [clinicId, ...extraIds, clinicId, ...extraIds],
+      );
+      const nameById = new Map(names.map((r) => [String(r.ad_id), r]));
+      for (const id of extraIds) {
+        const nm = nameById.get(id);
+        byAdRows.push({
+          campaign_id: nm?.campaign_id ?? null,
+          campaign_name: nm?.campaign_name ?? null,
+          ad_id: id,
+          ad_name: nm?.ad_name ?? null,
+          spend: 0,
+          impressions: 0,
+          clicks: 0,
+          chats: 0,
+          leads: 0,
+          first_date: null,
+          last_date: null,
+        });
+      }
+    }
+
+    const byAd = byAdRows.map((r) => {
+      const p = perAd.get(String(r.ad_id));
+      const patients = n(p?.patients);
+      return {
+        campaignId: r.campaign_id,
+        campaignName: r.campaign_name,
+        adId: r.ad_id,
+        adName: r.ad_name,
+        spend: n(r.spend),
+        impressions: n(r.impressions),
+        clicks: n(r.clicks),
+        chats: n(r.chats),
+        leads: n(r.leads),
+        ctr: div(n(r.clicks) * 100, n(r.impressions)),
+        costPerChat: div(n(r.spend), n(r.chats)),
+        patients,
+        visited: n(p?.visited),
+        revenue: n(p?.revenue),
+        costPerPatient: div(n(r.spend), patients),
+        firstDate: r.first_date,
+        lastDate: r.last_date,
+      };
+    });
 
     const byPlacement = placeRows
       .map((r) => ({
@@ -285,6 +357,13 @@ export class MetaAdsReportService {
       })),
       topSegment: adCount ? (segments[0] ?? null) : null,
     });
+    if (adCount >= 3 && unattributedPatients * 2 > adCount) {
+      recommendations.push({
+        severity: 'info',
+        title: 'Catat iklan yang dilihat pasien',
+        detail: `${unattributedPatients} dari ${adCount} pasien iklan belum dipilih iklannya. Saat daftar pasien dengan sumber "Iklan Meta", tunjukkan gambar iklan dan tanyakan yang mana — supaya biaya per pasien tiap iklan terlihat.`,
+      });
+    }
     if (connection.status === MetaAdsConnectionStatus.EXPIRED) {
       recommendations.unshift({
         severity: 'warning',
@@ -313,6 +392,8 @@ export class MetaAdsReportService {
         spend,
         chats,
         adPatients: adCount,
+        attributedPatients: adCount - unattributedPatients,
+        unattributedPatients,
         visited: n(funnel?.visited),
         returning: n(funnel?.returning_),
         revenue,

@@ -6,15 +6,15 @@ import { MetaAdsDaily } from './entities/meta-ads-daily.entity';
 import { MetaAdsPlacementDaily } from './entities/meta-ads-placement-daily.entity';
 import { MetaAdsConnectionService } from './meta-ads-connection.service';
 import { MetaGraphClient } from './meta-graph.client';
-import { CHAT_ACTION, actionValue, leadValue } from './meta-ads.utils';
+import {
+  CHAT_ACTION,
+  actionValue,
+  jakartaDate,
+  leadValue,
+} from './meta-ads.utils';
+import { MetaAdsCatalogService } from './meta-ads-catalog.service';
 
-/** Tanggal (YYYY-MM-DD) di zona Asia/Jakarta, digeser `offsetDays`. */
-export function jakartaDate(offsetDays = 0, now = new Date()): string {
-  const d = new Date(now.getTime() + offsetDays * 86_400_000);
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(
-    d,
-  );
-}
+export { jakartaDate };
 
 export const MAX_SYNC_DAYS = 90;
 
@@ -27,6 +27,7 @@ export class MetaAdsSyncService {
   constructor(
     private readonly connections: MetaAdsConnectionService,
     private readonly graph: MetaGraphClient,
+    private readonly catalog: MetaAdsCatalogService,
     @InjectRepository(MetaAdsDaily)
     private readonly dailyRepo: Repository<MetaAdsDaily>,
     @InjectRepository(MetaAdsPlacementDaily)
@@ -162,12 +163,29 @@ export class MetaAdsSyncService {
         }
       });
 
+      // Katalog iklan (nama + gambar untuk form pasien). Gagal di sini tidak
+      // membatalkan sinkron insight yang sudah tersimpan.
+      let ads: number | null = null;
+      try {
+        ads = await this.catalog.syncCatalog(
+          clinicId,
+          act,
+          { access_token: token, appsecret_proof: common.appsecret_proof },
+          app.version,
+        );
+      } catch (e) {
+        this.logger.warn(
+          `Katalog iklan klinik ${clinicId} gagal: ${(e as Error).message}`,
+        );
+      }
+
       await this.connections.markSyncResult(clinicId, null);
       return {
         since,
         until,
         adRows: daily.length,
         placementRows: placements.length,
+        ads,
       };
     } catch (e) {
       await this.connections.markSyncResult(clinicId, e);

@@ -21,6 +21,7 @@ import { SatusehatModule } from '../satusehat/satusehat.module';
 import { TreatmentPlansModule } from '../treatment-plans/treatment-plans.module';
 import { AuditLogModule } from '../audit-log/audit-log.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { MetaAdsModule } from '../meta-ads/meta-ads.module';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     TreatmentPlansModule,
     AuditLogModule,
     NotificationsModule,
+    MetaAdsModule,
   ],
   controllers: [PatientsController, PatientImportController],
   providers: [
